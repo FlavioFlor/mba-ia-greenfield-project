@@ -5,7 +5,7 @@ libs:
     docs: "https://docs.bullmq.io"
     fetched_at: "2026-12-01T10:30:00-03:00"
   "@nestjs/bullmq":
-    version: "^12.0.2"
+    version: "^11.0.5"
     docs: "https://docs.nestjs.com/techniques/queues"
     fetched_at: "2026-12-01T10:30:00-03:00"
   "@aws-sdk/client-s3":
@@ -116,7 +116,7 @@ export class VideoProcessor {
 ```
 
 - `@Processor(queueName)` registers a BullMQ worker when the containing module is instantiated. **Key architectural constraint for TD-05:** the module that declares the processor must only be imported by the worker application module — importing it into `AppModule` would start processing jobs inside the API.
-- `@nestjs/bullmq` v12 peers: `@nestjs/common`/`@nestjs/core` `^10 || ^11 || ^12`, `bullmq ^3 || ^4 || ^5 || ^6` — compatible with the project's NestJS 11.
+- `@nestjs/bullmq` v11.0.5 peers: `@nestjs/common`/`@nestjs/core` `^10 || ^11`, `bullmq ^3 || ^4 || ^5 || ^6` — compatible with the project's NestJS 11. **Pinned to v11 deliberately:** v12+ is ESM-only (`"type": "module"`) and Jest 30's CJS runtime cannot `require` it — v11.0.5 is the newest CommonJS release with the same `BullModule`/`@Processor`/`@OnWorkerEvent` API surface.
 
 ---
 

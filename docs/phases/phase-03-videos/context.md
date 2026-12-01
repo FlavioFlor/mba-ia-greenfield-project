@@ -42,7 +42,7 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | technical-decisions-phase-03-videos.md | Backend | Message Queue Technology | decided | A (BullMQ on Redis) | bullmq@^6.7.x, @nestjs/bullmq@^12.0.x |
+| phase-03-videos/TD-01 | technical-decisions-phase-03-videos.md | Backend | Message Queue Technology | decided | A (BullMQ on Redis) | bullmq@^6.7.x, @nestjs/bullmq@^11.0.x |
 | phase-03-videos/TD-02 | technical-decisions-phase-03-videos.md | Backend | Large-File Upload Strategy (10GB) | decided | A (S3 multipart + presigned part URLs, 16MiB parts, draft pre-registration) | @aws-sdk/client-s3@^3.x, @aws-sdk/s3-request-presigner@^3.x |
 | phase-03-videos/TD-03 | technical-decisions-phase-03-videos.md | Backend | Video Streaming Delivery | decided | A (API proxy with HTTP Range / 206) | — |
 | phase-03-videos/TD-04 | technical-decisions-phase-03-videos.md | Backend | Video Download Delivery | decided | A (Presigned GET redirect, attachment, 1h expiry) | — |
@@ -79,7 +79,7 @@ _Source files:_
 
 **Recommendation:** BullMQ on Redis — the workload is exactly BullMQ's sweet spot (long-running CPU-bound jobs, retries with exponential backoff, concurrency control, stalled detection), with first-class `@nestjs/bullmq` integration that keeps producers and processors inside the NestJS DI system. Redis is a single small container in dev and a standard managed service in production; the ops requirements (`noeviction`, AOF) are documented by BullMQ's production guide.
 
-**Libraries:** `bullmq@^6.7.x`, `@nestjs/bullmq@^12.0.x`
+**Libraries:** `bullmq@^6.7.x`, `@nestjs/bullmq@^11.0.x` — v11.0.5 is the newest release that is CommonJS (v12 is ESM-only, which Jest 30 cannot require from the project's CJS test runtime) and still peers NestJS 11 + bullmq 6.
 
 ### phase-03-videos/TD-02
 

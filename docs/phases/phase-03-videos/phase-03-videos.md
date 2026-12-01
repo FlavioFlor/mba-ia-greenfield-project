@@ -23,7 +23,7 @@ Deliver the complete video upload and processing pipeline — draft pre-registra
 
 **Technical actions:**
 
-- Install production dependencies in nestjs-project: `bullmq@^6.7.10`, `@nestjs/bullmq@^12.0.2`, `@aws-sdk/client-s3@^3.1182.0`, `@aws-sdk/s3-request-presigner@^3.1182.0`, `nanoid@^3.3.8` (v3 pinned deliberately — last CommonJS release; see TD-08)
+- Install production dependencies in nestjs-project: `bullmq@^6.7.10`, `@nestjs/bullmq@^11.0.5` (v11 pinned deliberately — the newest CommonJS release; v12 is ESM-only and breaks the Jest 30 CJS test runtime, see TD-01), `@aws-sdk/client-s3@^3.1182.0`, `@aws-sdk/s3-request-presigner@^3.1182.0`, `nanoid@^3.3.8` (v3 pinned deliberately — last CommonJS release; see TD-08)
 - Update `Dockerfile.dev` — add `ffmpeg` to the `apt install` list (Debian slim base ships ffmpeg 5.x with ffprobe). The same image serves `nestjs-api` and `video-worker` (TD-05); in dev it also lets integration/e2e suites run the real binaries
 - Add services to `nestjs-project/compose.yaml`:
   - `redis` — image `redis:7-alpine`, command `redis-server --maxmemory-policy noeviction` (BullMQ production requirement), port `6379:6379`, healthcheck `redis-cli ping`
