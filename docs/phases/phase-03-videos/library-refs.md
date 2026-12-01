@@ -131,13 +131,13 @@ import { S3Client } from '@aws-sdk/client-s3';
 
 const client = new S3Client({
   region: 'us-east-1',
-  endpoint: 'http://minio:9000',            // internal Docker endpoint
+  endpoint: 'http://storage:9000',          // internal Docker endpoint
   credentials: { accessKeyId: 'streamtube', secretAccessKey: 'streamtube' },
   forcePathStyle: true,                      // required for MinIO path-style addressing
 });
 ```
 
-- `forcePathStyle: true` makes the client use `http://minio:9000/<bucket>/<key>` instead of virtual-host style — MinIO in Docker requires it.
+- `forcePathStyle: true` makes the client use `http://storage:9000/<bucket>/<key>` instead of virtual-host style — MinIO in Docker requires it.
 - SigV4 is the default signing; the same client works against real S3 by omitting `endpoint`/`forcePathStyle`.
 
 ### Multipart upload orchestration (TD-02)
@@ -197,25 +197,13 @@ await client.send(new PutObjectCommand({
 ### Bucket bootstrap (TD-09)
 
 ```typescript
-import { CreateBucketCommand, PutBucketCorsCommand, GetBucketCorsCommand } from '@aws-sdk/client-s3';
+import { CreateBucketCommand } from '@aws-sdk/client-s3';
 
 await client.send(new CreateBucketCommand({ Bucket })); // throws BucketAlreadyOwnedByYou if exists
-await client.send(new PutBucketCorsCommand({
-  Bucket,
-  CORSConfiguration: {
-    CORSRules: [{
-      AllowedOrigins: ['*'],             // dev; tighten per environment
-      AllowedMethods: ['GET', 'PUT'],
-      AllowedHeaders: ['*'],
-      ExposeHeaders: ['ETag'],           // browser needs the ETag to complete the multipart flow
-      MaxAgeSeconds: 3600,
-    }],
-  },
-}));
 ```
 
 - `CreateBucket` failing with name `BucketAlreadyOwnedByYou` is the idempotency signal — catch by `error.name`.
-- CORS `ExposeHeaders: ['ETag']` is mandatory for browser-direct part uploads (the client reads the ETag from the PUT response to send back at complete).
+- **CORS note (as built):** current MinIO releases answer `PutBucketCors` with `NotImplemented` — the S3 bucket-CORS API is not supported. Browser-direct part uploads rely on server-level CORS instead, configured by the MinIO env `MINIO_API_CORS_ALLOW_ORIGIN` (set to `*` in the Compose service). On real S3 in production, the bucket CORS policy (with `ExposeHeaders: ['ETag']` — the browser needs the ETag from each part PUT) would be applied via infrastructure tooling.
 
 ---
 
@@ -252,7 +240,7 @@ const url = await getSignedUrl(publicClient, new GetObjectCommand({
 
 ### Critical: host binding of signatures
 
-SigV4 signs the `Host` header — a URL signed for `http://minio:9000` does not work when fetched via `http://localhost:9000`. Therefore two clients are provisioned (TD-04): one with the internal endpoint (`S3_ENDPOINT`, used by the API/worker for all object operations and internal presigning) and one with the public endpoint (`S3_PUBLIC_ENDPOINT`, default `http://localhost:9000`, used only to presign URLs handed to clients outside Docker).
+SigV4 signs the `Host` header — a URL signed for `http://storage:9000` does not work when fetched via `http://localhost:9000`. Therefore two clients are provisioned (TD-04): one with the internal endpoint (`S3_ENDPOINT`, used by the API/worker for all object operations and internal presigning) and one with the public endpoint (`S3_PUBLIC_ENDPOINT`, default `http://localhost:9000`, used only to presign URLs handed to clients outside Docker).
 
 ---
 

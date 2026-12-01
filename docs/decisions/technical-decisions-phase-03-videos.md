@@ -206,8 +206,8 @@ _Subprojects in scope:_
 
 **Options:**
 
-### Option A: HTTP input — presign a GET URL on the internal endpoint and pass it as the ffmpeg/ffprobe input
-- The worker presigns a short-lived `GetObject` URL using the internal Docker endpoint (`http://minio:9000`) and passes the URL as the input argument. FFmpeg's HTTP demuxer issues ranged GETs and seeks on its own (documented behavior; verified by the community and FFmpeg docs for http(s) inputs).
+### Option A: HTTP input - presign a GET URL on the internal endpoint and pass it as the ffmpeg/ffprobe input
+- The worker presigns a short-lived `GetObject` URL using the internal Docker endpoint (`http://storage:9000`) and passes the URL as the input argument. FFmpeg's HTTP demuxer issues ranged GETs and seeks on its own (documented behavior; verified by the community and FFmpeg docs for http(s) inputs).
 - **Pros:** No local disk usage; no 10GB download — ffprobe reads only what it needs to parse headers (moov/boxes), and `-ss <t>` thumbnail extraction seeks to the frame with ranged reads. Fast startup (no full download before processing). Nothing to clean up.
 - **Cons:** Depends on FFmpeg's http seek behavior (works for mp4/webm/mkv over S3-presigned ranged GETs; the moov position influences how much is read). Requires the internal presigning path in the worker (already available via the shared `StorageModule`).
 
@@ -268,7 +268,7 @@ _Subprojects in scope:_
 **Options:**
 
 ### Option A: Single bucket, domain-prefix keys derived from the video UUID
-- One bucket (e.g., `streamtube`), keys `videos/{videoId}/original.{ext}` and `videos/{videoId}/thumbnail.jpg`. The extension comes from a server-side whitelist map of allowed content types (never from the raw client filename). Bucket is created idempotently at bootstrap (`CreateBucket` ignoring "already owned by you"); CORS policy for browser uploads (PUT/GET, expose `ETag`) applied alongside.
+- One bucket (e.g., `streamtube`), keys `videos/{videoId}/original.{ext}` and `videos/{videoId}/thumbnail.jpg`. The extension comes from a server-side whitelist map of allowed content types (never from the raw client filename). Bucket is created idempotently at bootstrap (`CreateBucket` ignoring "already owned by you"). Browser-direct part uploads rely on server-level CORS — current MinIO releases do not implement the S3 bucket-CORS API, so CORS is configured via the `MINIO_API_CORS_ALLOW_ORIGIN` environment variable (wildcard by default; a bucket CORS policy would be applied via infrastructure tooling on real S3).
 - **Pros:** One bucket to create/secure/monitor; lifecycle rules can target all media in one place. UUID-based keys are collision-free by construction and opaque to clients (no filename trust, no path traversal — the client filename is stored in the DB for display only). Predictable key derivation in both API and worker from the video row. Namespace prefix leaves room for future media kinds (avatars, etc.).
 - **Cons:** Videos and thumbnails share policy/billing surface (fine at this scale; separable later by prefix or bucket migration).
 
