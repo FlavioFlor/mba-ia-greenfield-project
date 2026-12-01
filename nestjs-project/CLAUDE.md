@@ -29,11 +29,21 @@ docker compose exec nestjs-api npm install
 
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
+
+# Run the video worker (watch mode) — already started by compose;
+# use this to run it manually
+docker compose exec video-worker npm run start:worker:dev
 ```
 
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `video-worker` — video processing worker (BullMQ consumer + FFmpeg), boots via `npm run start:worker:dev` after `node_modules` is installed; `docker compose logs video-worker` shows job processing
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `redis` — Redis 7 (BullMQ queue backend, `maxmemory-policy noeviction`), port `6379`
+- `storage` — MinIO (S3-compatible), S3 API on port `9000`, console on `9001`, root credentials `streamtube`/`streamtube`
+- `mailpit` — SMTP on `1025`, Web UI on `8025`
+
+The `node_modules` directory lives in a named Docker volume (mounted over the bind mount) — npm installs are fast and isolated from the host; the first `docker compose up -d` leaves the API/worker waiting until `docker compose exec nestjs-api npm install` populates the volume (the worker's command polls for it automatically).
 
 All verification and teardown commands run on the **host machine**:
 
@@ -44,8 +54,15 @@ curl http://localhost:3000
 # Verify PostgreSQL is ready (runs inside the db container)
 docker compose exec db pg_isready -U streamtube
 
+# Verify Redis is up
+docker compose exec redis redis-cli ping
+
+# Verify MinIO is healthy
+curl -sf http://localhost:9000/minio/health/live
+
 # Check container logs
 docker compose logs nestjs-api
+docker compose logs video-worker
 docker compose logs db
 
 # Tear down the entire environment
@@ -60,8 +77,10 @@ docker compose down
 
 ```bash
 npm run start:dev                        # Dev server with hot-reload
+npm run start:worker:dev                 # Video worker with hot-reload (ts-node, no dist writes)
 npm run build                            # Compile to dist/
 npm run start:prod                       # Run compiled build
+npm run start:worker                     # Run compiled worker (dist/worker/main)
 
 npm test                                 # Unit tests
 npm run test:watch                       # Unit tests in watch mode
@@ -72,6 +91,8 @@ npx tsc --noEmit                         # Type-check (required before declaring
 npm run lint                             # ESLint with auto-fix
 npm run format                           # Prettier formatting
 ```
+
+The `test`, `test:watch`, `test:cov`, and `test:e2e` scripts set `NODE_OPTIONS=--experimental-vm-modules` — bullmq loads its optional `ioredis` dependency via dynamic import, which Jest's VM can only resolve with that flag (the e2e pipeline enqueues real jobs). Do not strip it.
 
 ### Host-only commands (Docker / connectivity probes)
 
@@ -138,6 +159,15 @@ MAIL_FROM="StreamTube <noreply@streamtube.local>"
 
 Whenever possible, prefer storing only the bare address in `.env` and composing display names in code (e.g., in `mail.config.ts`) so the file stays shell-safe.
 
+## Storage Environment (Phase 03)
+
+Two endpoints are configured for object storage because SigV4 signs the Host header — a URL signed for one host is invalid on another:
+
+- `S3_ENDPOINT` (default `http://storage:9000`) — internal endpoint, used by the API and worker for object operations and worker-side presigned inputs (ffmpeg/ffprobe read the video over this URL).
+- `S3_PUBLIC_ENDPOINT` (default `http://localhost:9000`) — endpoint resolvable by clients outside Docker, used only to presign client-facing download redirects. Point it at the host-mapped port in dev and at the production S3/CDN host in production.
+
+Additional storage/queue keys: `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (default `streamtube`), `REDIS_HOST` (default `redis`), `REDIS_PORT` (default `6379`).
+
 ## Build Assets
 
 `tsc` (and therefore `nest build`) only emits compiled `.ts` files to `dist/`. Any non-TypeScript runtime asset — Handlebars templates (`.hbs`), JSON fixtures, static config files, etc. — must be declared in `nest-cli.json` under `compilerOptions.assets` (with `watchAssets: true` for dev). Without that, the file exists in `src/` but is missing in `dist/` and runtime fails only after build.
@@ -154,7 +184,7 @@ NestJS with standard module structure. Source lives in `src/`, compiled output i
 - **TypeScript:** `nodenext` module resolution, `ES2023` target, `strictNullChecks` on, `noImplicitAny` off
 - **Decorators:** `emitDecoratorMetadata` + `experimentalDecorators` enabled — required for NestJS DI
 - **Prettier:** single quotes, trailing commas everywhere
-- **ESLint:** `no-explicit-any` allowed; `no-floating-promises` and `no-unsafe-argument` are warnings
+- **ESLint:** `recommendedTypeChecked` (type-aware) on production code; `no-explicit-any` off; `no-floating-promises`/`no-unsafe-argument` warnings; the `no-unsafe-*`/`unbound-method`/`require-await` rules are disabled for test files (`*.spec.ts`, `*.integration-spec.ts`, `*.e2e-spec.ts`) via an override in `eslint.config.mjs`
 
 ## REST Conventions
 

@@ -10,7 +10,7 @@ More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 This is a monorepo with two main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
+- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos (upload/processing/streaming), storage (S3/MinIO), a video-processing worker, comments, etc.
 - `docs/` — Project documentation, architecture diagrams, and planning.
 - `next-frontend/` (Next.js) — not yet initialized
 
@@ -23,8 +23,18 @@ See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 - **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
 - **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Message Queue** (BullMQ on Redis) → video processing job queue
 - **Email Service** (SMTP) → account confirmation and password recovery
+
+## Videos (Phase 03 — Upload and Processing)
+
+The videos module delivers the upload/processing pipeline. Key facts (full decisions in `docs/decisions/technical-decisions-phase-03-videos.md`, plan in `docs/phases/phase-03-videos/`):
+
+- **Upload (up to 10GB):** browser-direct multipart upload to storage via presigned part URLs — the API never receives file bytes. Flow: `POST /videos` (pre-registers a `draft` row owned by the user's channel and opens the S3 multipart session) → `POST /videos/:id/upload/parts` (presigned PUT URLs, batches of ≤128 part numbers) → the client PUTs 16MiB parts straight to storage → `POST /videos/:id/upload/complete` (with the part ETags) finalizes storage, moves the video to `processing`, and enqueues the job.
+- **Queue/worker:** BullMQ queue `video-processing` on Redis (job `process`, payload `{ videoId }`, 3 attempts with exponential backoff). The dedicated `video-worker` Compose service boots a Nest application context (`src/worker/main.ts`) whose `VideoProcessingModule` registers the processor — never imported by `AppModule`, so the API only produces jobs. The worker presigns an internal GET URL and runs `ffprobe` (duration/metadata) and `ffmpeg` (thumbnail: frame at ~1s, 640px JPEG) over HTTP — no full-file download.
+- **Status lifecycle:** `draft` → `processing` → `ready` | `error` (PostgreSQL enum; `error_message` set when attempts are exhausted). Processing is idempotent (at-least-once delivery).
+- **Public delivery:** `GET /videos/:urlId/stream` (anonymous, HTTP Range/206 partial content proxied from storage), `GET /videos/:urlId/download` (302 redirect to a presigned attachment URL, 1h), `GET /videos/:urlId/thumbnail`. Only `ready` videos are publicly observable (others 404). Each video has a unique 11-char `url_id` (nanoid).
+- **Storage:** single `streamtube` bucket (created idempotently at bootstrap), keys `videos/{id}/original.{ext}` and `videos/{id}/thumbnail.jpg`; the extension always comes from the server-side content-type whitelist, never from the client file name. AWS SDK v3 with `forcePathStyle` against MinIO in dev and S3 in production.
 
 ## Docker Networking
 
